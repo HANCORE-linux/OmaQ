@@ -29,6 +29,7 @@ delegate_needle = "        delegate: FocusScope {\n          id: line\n"
 delegate_aliases = """        delegate: FocusScope {
           id: line
           property alias testBubble: bubble
+          property alias testMessage: label
           property alias testSender: groupSenderLabel
           property alias testCodeCopy: codeCopyButton
           property alias testTimestamp: messageTimestamp
@@ -56,6 +57,13 @@ ShellRoot {
   property var receiptDelegate: null
   property real inlineMetadataWidth: 0
   readonly property string datedTimestamp: "2023-11-14 · 22:13"
+  // Each of these fits on one line and must not wrap inside its bubble.
+  readonly property var bubbleSamples: [
+    { id: "full-width-script", dir: "in", text: "안녕하세요 반갑습니다" },
+    { id: "quote", dir: "in", text: "> quoted text here" },
+    { id: "outgoing-inline-code", dir: "out", text: "run `make test` first" },
+    { id: "latin", dir: "in", text: "Hello there friend" }
+  ]
 
   QtObject {
     id: fake
@@ -207,6 +215,19 @@ ShellRoot {
     }
   }
 
+  Item {
+    Pages.ChatPage {
+      id: bubblePage
+      width: 640
+      height: 620
+      service: fake
+      demo: false
+      conversation: "10"
+      peerName: "Direct"
+      theme: ({ bg: "#111111", fg: "#eeeeee", accent: "#77cc66", unread: "#cc7777" })
+    }
+  }
+
   Timer {
     interval: 40
     repeat: true
@@ -243,11 +264,16 @@ ShellRoot {
           ack: -1 })
         metadataPage.appendLine({ dir: "sys", text: "New messages", newMarker: true,
           ack: -1 })
+        for (var bubbleSample of bubbleSamples)
+          bubblePage.appendLine({ id: bubbleSample.id, dir: bubbleSample.dir,
+            text: bubbleSample.text, ts: 1700000000,
+            ack: bubbleSample.dir === "out" ? 1 : -1 })
         narrowPage.testList.positionViewAtEnd()
         directPage.testList.positionViewAtEnd()
         widePage.testList.positionViewAtEnd()
         groupPage.testList.positionViewAtEnd()
         metadataPage.testList.positionViewAtEnd()
+        bubblePage.testList.positionViewAtEnd()
         phase = 1
         attempts = 0
         return
@@ -300,6 +326,21 @@ ShellRoot {
         }
         metadataRows.push(metadataLine)
         checkMetadata(metadataLine)
+      }
+      for (var bubbleIndex = 0; bubbleIndex < bubbleSamples.length; bubbleIndex++) {
+        var bubbleLine = bubblePage.testList.itemAtIndex(bubbleIndex)
+        if (!bubbleLine) {
+          if (attempts < 80) {
+            bubblePage.testList.positionViewAtEnd()
+            return
+          }
+          console.error("OMAQ_TRANSCRIPT_FAIL bubble delegates unavailable")
+          Qt.quit()
+          return
+        }
+        check(bubbleLine.testMessage.lineCount === 1,
+          "one-line message wrapped inside its bubble: " + bubbleSamples[bubbleIndex].id +
+            " at message scale " + bubblePage.messageScale)
       }
       check(!metadataRows[0].testTimestamp.visible &&
         metadataRows[0].testReceipt.text === "Read by 1",
@@ -410,6 +451,8 @@ ShellRoot {
         // Drive the delegate's lane width directly: these offscreen Items have
         // no window to schedule a parent Layout polish after a page resize.
         groupReaction.width = inlineMetadataWidth - 1
+        // Existing bubbles must follow a live message-size change.
+        bubblePage.messageScale = 1.4
         phase = 7
         return
       }
