@@ -1832,15 +1832,26 @@ FocusScope {
   function bubbleWidth(value, replyId, hasCode, withReceipt, availableWidth) {
     var sourceLines = MessageLayout.replySizingText(value,
       root.replyPreviewFor(replyId)).split("\n")
+    // advanceWidth() is a method call and registers no binding dependency.
+    // Reading the metrics font re-sizes bubbles when message size or family change.
+    var metricsFont = messageFontMetrics.font
     var longest = 0
-    for (var i = 0; i < sourceLines.length; i++)
-      longest = Math.max(longest, messageFontMetrics.advanceWidth(sourceLines[i]))
+    for (var i = 0; i < sourceLines.length; i++) {
+      // Rich text renders a tab as one space and a quote with a "│ > " lead.
+      var sizingLine = sourceLines[i].replace(/\t/g, " ")
+      var quote = sizingLine.match(/^>\s?(.*)$/)
+      if (quote)
+        sizingLine = "│ > " + quote[1]
+      longest = Math.max(longest, messageFontMetrics.advanceWidth(sizingLine))
+    }
     // Size from the complete logical line, not a single-word minimum. This
     // keeps short three-word messages on one line when the window allows it.
     // The small slack covers bold/markup glyphs that render wider than source.
-    var estimated = Math.ceil(longest * 1.06) + Style.space(18)
-    if (withReceipt)
-      estimated += Style.space(24)
+    // The reserve mirrors the message label margins, including the code and
+    // receipt lanes on its right edge.
+    var reserve = Style.space(8) + (hasCode ? Style.space(60) :
+      (withReceipt ? Style.space(32) : Style.space(8))) + Style.space(2)
+    var estimated = Math.ceil(longest * 1.06) + reserve
     var minimum = hasCode ? Style.space(180) : Style.space(52)
     return Math.min(Math.max(minimum, estimated), availableWidth * 0.82)
   }
